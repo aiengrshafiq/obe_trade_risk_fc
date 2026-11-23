@@ -647,6 +647,52 @@ def evaluate_trade_rules(features, rules):
     return {"triggered": False}
 
 
+ENFORCEMENT_ACTION_ZH = {
+    "ACCOUNT_FREEZE": "冻结账户",
+    "LOGIN_PASSWORD_DISABLE": "禁用登录密码",
+    "WITHDRAW_LIMIT": "限制提现",
+    "WITHDRAW_MANUAL_REVIEW": "提现人工审核",
+    "DEPOSIT_LIMIT": "限制充值",
+    "TRANSFER_LIMIT": "限制划转",
+    "FUND_TRANSFER_LIMIT": "限制资金划转",
+    "SPOT_TRANSFER_LIMIT": "限制现货划转",
+    "FUTURES_TRANSFER_LIMIT": "限制合约划转",
+    "BOT_TRANSFER_LIMIT": "限制机器人划转",
+    "SPOT_LIMIT": "限制现货交易",
+    "FUTURES_LIMIT": "限制合约交易",
+    "FUTURES_TRADE_BAN": "禁止合约交易",
+    "API_CREATE_LIMIT": "限制创建API",
+    "API_ACCESS_LIMIT": "限制API访问",
+    "API_SPOT_TRADING_DISABLE": "禁用API现货交易",
+    "API_FUTURES_TRADING_DISABLE": "禁用API合约交易",
+    "REWARD_CLAIM_LIMIT": "限制领取奖励",
+    "CAMPAIGN_PARTICIPATION_LIMIT": "限制参与活动",
+    "REBATE_FREEZE": "冻结返佣",
+    "LARK_ALERT": None
+}
+
+def _format_restrictions_zh(actions):
+    if not actions:
+        return "无"
+    if isinstance(actions, str):
+        try:
+            actions = json.loads(actions)
+        except Exception:
+            actions = [actions]
+    if not isinstance(actions, list):
+        return "无"
+
+    labels = []
+    for act in actions:
+        code = str(act).strip().upper()
+        if not code or code == "LARK_ALERT" or (ENFORCEMENT_ACTION_ZH.get(code) is None and code in ENFORCEMENT_ACTION_ZH):
+            continue
+        label = ENFORCEMENT_ACTION_ZH.get(code, code)
+        if label not in labels:
+            labels.append(label)
+            
+    return "、".join(labels) if labels else "无"
+
 
 # ==========================
 # LARK NOTIFICATION — V2 Enhanced Card
@@ -702,6 +748,8 @@ def send_lark_notification(data, features, alert_id=None):
                 "trigger_time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
             })
 
+            template_context["account_restrictions_zh"] = _format_restrictions_zh(data.get("enforcement_actions"))
+
             def replacer(match):
                 val = template_context.get(match.group(1))
                 return "N/A" if val is None else str(val)
@@ -727,6 +775,7 @@ def send_lark_notification(data, features, alert_id=None):
         # ==========================================
         else:
             actions_list = data.get("enforcement_actions") or []
+            zh_restrictions = _format_restrictions_zh(actions_list)
             actions_str = ", ".join(actions_list) if actions_list else "None"
             correlated = features.get("correlated_account_uids", "None") if "ALL" in decision else "N/A"
             
@@ -773,6 +822,7 @@ def send_lark_notification(data, features, alert_id=None):
                             "fields": [
                                 {"is_short": True,  "text": {"tag": "lark_md", "content": f"**Trigger Type:**\n{decision}"}},
                                 {"is_short": True,  "text": {"tag": "lark_md", "content": f"**System Actions:**\n{actions_str}"}},
+                                {"is_short": False, "text": {"tag": "lark_md", "content": f"**限制措施:**\n{zh_restrictions}"}},
                             ]
                         },
                         {"tag": "hr"},
