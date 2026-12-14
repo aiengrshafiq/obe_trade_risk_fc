@@ -1125,12 +1125,33 @@ def should_suppress_lark(user_code, rule_id):
         except Exception: row = None
 
         current_ts = int(time.time())
-        prev_ts = int(row.attribute_columns[0][1]) if row and row.attribute_columns else 0
+        raw_prev = row.attribute_columns[0][1] if row and row.attribute_columns else None
+        prev_ts = int(raw_prev) if raw_prev is not None else 0
 
         if (current_ts - prev_ts) < 1800:
             return True
 
-        client.put_row(table_name, Row(primary_key, [("last_alert_ts", current_ts)]), Condition(RowExistenceExpectation.IGNORE))
+        # Compare-and-set: only one concurrent caller can win the write.
+        try:
+            if raw_prev is None:
+                client.put_row(
+                    table_name,
+                    Row(primary_key, [("last_alert_ts", current_ts)]),
+                    Condition(RowExistenceExpectation.EXPECT_NOT_EXIST)
+                )
+            else:
+                client.update_row(
+                    table_name,
+                    Row(primary_key, {'PUT': [("last_alert_ts", current_ts)]}),
+                    Condition(
+                        RowExistenceExpectation.EXPECT_EXIST,
+                        SingleColumnCondition("last_alert_ts", raw_prev, ComparatorType.EQUAL)
+                    )
+                )
+        except tablestore.OTSServiceError as e:
+            if e.get_error_code() == "OTSConditionCheckFail":
+                return True  # Another instance already alerted
+            raise
         return False
     except Exception as e:
         print(f"[TRADE_RISK_V2_FC] OTS Debounce error: {e}")
